@@ -46,9 +46,66 @@
   </div>
 </div>
 <script src="/socket.io/socket.io.js"></script>
+ <div id="onlinePanel" style="display:none; position:fixed; z-index:10; top:50%; left:50%; transform:translate(-50%,-50%); background:#23264c; border:3px solid #f59e0b; padding:25px; width:340px; text-align:center; border-radius:12px; color:white;">
+  <h2>ONLINE MULTIPLAYER</h2>
+  <button onclick="createOnlineRoom()">CREATE ROOM</button>
+  <p>OR JOIN A ROOM</p>
+  <input id="roomInput" maxlength="5" placeholder="ENTER ROOM CODE">
+  <button onclick="joinOnlineRoom()">JOIN ROOM</button>
+  <div id="onlineStatus">Waiting...</div>
+  <button onclick="closeOnlinePanel()">BACK</button>
+</div>
+<script src="/socket.io/socket.io.js"></script>
 <script>
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
+ const socket = io();
+let onlineRoomCode = null;
+let onlineReady = false;
+
+function createOnlineRoom() {
+  document.getElementById('onlineStatus').textContent = 'Creating room...';
+  socket.emit('create-room');
+}
+
+function joinOnlineRoom() {
+  const code = document.getElementById('roomInput').value.trim().toUpperCase();
+
+  if (code.length !== 5) {
+    document.getElementById('onlineStatus').textContent = 'Enter a 5-character code';
+    return;
+  }
+
+  document.getElementById('onlineStatus').textContent = 'Joining...';
+  socket.emit('join-room', code);
+}
+
+function closeOnlinePanel() {
+  document.getElementById('onlinePanel').style.display = 'none';
+  state = 'MENU';
+}
+
+socket.on('room-created', code => {
+  onlineRoomCode = code;
+  document.getElementById('onlineStatus').textContent =
+    'YOUR ROOM CODE: ' + code + ' — Waiting for player...';
+});
+
+socket.on('player-joined', count => {
+  document.getElementById('onlineStatus').textContent =
+    count === 2 ? 'PLAYER JOINED! Room is ready.' : 'Waiting for player...';
+
+  if (count === 2) onlineReady = true;
+});
+
+socket.on('room-error', message => {
+  document.getElementById('onlineStatus').textContent = message;
+});
+
+socket.on('player-left', () => {
+  onlineReady = false;
+  document.getElementById('onlineStatus').textContent = 'Player disconnected';
+});
 const p1Panel = document.getElementById('p1Panel');
 const p2Panel = document.getElementById('p2Panel');
 
