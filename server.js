@@ -1,61 +1,158 @@
+
 const express = require("express");
 const http = require("http");
 const { Server } = require("socket.io");
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server);
 
-app.use(express.static(__dirname));
+const io = new Server(server, {
+  cors: {
+    origin: "*",
+    methods: ["GET", "POST"]
+  }
+});
 
+const PORT = process.env.PORT || 3000;
+
+// Rooms storage
 const rooms = new Map();
 
-io.on("connection", socket => {
-  socket.on("create-room", callback => {
-    let id;
-    do {
-      id = Math.random().toString(36).slice(2, 8).toUpperCase();
-    } while (rooms.has(id));
+app.get("/", (req, res) => {
+  res.send("ROOFTOP RUMBLE SERVER IS ONLINE!");
+});
 
-    rooms.set(id, { players: [socket.id] });
-    socket.join(id);
-    socket.data.room = id;
-    socket.data.player = 1;
+app.get("/health", (req, res) => {
+  res.json({ status: "ok" });
+});
 
-    callback({ success: true, roomId: id, player: 1 });
-  });
+function createRoomCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code;
 
-  socket.on("join-room", (id, callback) => {
-    const room = rooms.get(String(id || "").toUpperCase());
+  do {
+    code = "";
+    for (let i = 0; i < 5; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+  } while (rooms.has(code));
 
-    if (!room) return callback({ success: false, message: "Room not found" });
-    if (room.players.length >= 2) return callback({ success: false, message: "Room full" });
+  return code;
+}
 
-    room.players.push(socket.id);
-    socket.join(id);
-    socket.data.room = id;
-    socket.data.player = 2;
+function leaveRoom(socket) {
+  const code = socket.data.roomCode;
+  if (!code) return;
 
-    callback({ success: true, roomId: id, player: 2 });
-    io.to(id).emit("player-joined");
-  });
+  const room = rooms.get(code);
 
-  socket.on("game-event", data => {
-    if (socket.data.room) {
-      socket.to(socket.data.room).emit("game-event", {
-        player: socket.data.player,
-        data
+  if (room) {
+    room.players = room.players.filter(
+      playerId => playerId !== socket.id
+    );
+
+    socket.to(code).emit("player-left");
+
+    if (room.players.length === 0) {
+      rooms.delete(code);
+    } else {
+      io.to(code).emit("room-update", {
+        players: room.players.length
+      });
+    }
+  }
+
+  socket.leave(code);
+  socket.data.roomCode = null;
+}
+
+io.on("connection", (socket) => {
+  console.log("Player connected:", socket.id);
+
+  socket.on("create-room", (callback) => {
+    leaveRoom(socket);
+
+    const code = createRoomCode();
+
+    rooms.set(code, {
+      players: [socket.id]
+    });
+
+    socket.join(code);
+    socket.data.roomCode = code;
+
+    if (typeof callback === "function") {
+      callback({
+        success: true,
+        code,
+        players: 1
       });
     }
   });
 
-  socket.on("disconnect", () => {
-    const id = socket.data.room;
-    if (id && rooms.has(id)) {
-      socket.to(id).emit("player-left");
-      rooms.delete(id);
+  socket.on("join-room", (code, callback) => {
+    leaveRoom(socket);
+
+    code = String(code || "").trim().toUpperCase();
+    const room = rooms.get(code);
+
+    if (!room) {
+      if (typeof callback === "function") {
+        callback({
+          success: false,
+          message: "Room not found"
+        });
+      }
+      return;
     }
+
+    if (room.players.length >= 2) {
+      if (typeof callback === "function") {
+        callback({
+          success: false,
+          message: "Room is full"
+        });
+      }
+      return;
+    }
+
+    room.players.push(socket.id);
+    socket.join(code);
+    socket.data.roomCode = code;
+
+    io.to(code).emit("room-update", {
+      players: room.players.length
+    });
+
+    if (typeof callback === "function") {
+      callback({
+        success: true,
+        code,
+        players: room.players.length
+      });
+    }
+
+    socket.to(code).emit("player-joined");
+  });
+
+  // Relay game messages to the other player in the room.
+  socket.on("game-event", (data) => {
+    const code = socket.data.roomCode;
+    if (!code || !rooms.has(code)) return;
+
+    socket.to(code).emit("game-event", data);
+  });
+
+  socket.on("leave-room", () => {
+    leaveRoom(socket);
+  });
+
+  socket.on("disconnect", () => {
+    console.log("Player disconnected:", socket.id);
+    leaveRoom(socket);
   });
 });
 
-server.listen(process.env.PORT || 3000);
+server.listen(PORT, () => {
+  console.log(`ROOFTOP RUMBLE server running on port ${PORT}`);
+});
