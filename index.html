@@ -50,7 +50,7 @@
   <h2>ONLINE MULTIPLAYER</h2>
   <button onclick="createOnlineRoom()">CREATE ROOM</button>
   <p>OR JOIN A ROOM</p>
-  <input id="roomInput" maxlength="5" placeholder="ENTER ROOM CODE">
+  <input id="roomInput" maxlength="6" placeholder="ENTER ROOM CODE">
   <button onclick="joinOnlineRoom()">JOIN ROOM</button>
   <div id="onlineStatus">Waiting...</div>
   <button onclick="closeOnlinePanel()">BACK</button>
@@ -65,10 +65,40 @@ let onlineReady = false;
 
 function createOnlineRoom() {
   document.getElementById('onlineStatus').textContent = 'Creating room...';
-  socket.emit('create-room');
+
+  socket.emit('create-room', result => {
+    if (!result || !result.success) {
+      document.getElementById('onlineStatus').textContent = 'Could not create room';
+      return;
+    }
+
+    onlineRoomCode = result.roomId;
+    document.getElementById('onlineStatus').textContent =
+      'YOUR ROOM CODE: ' + result.roomId + ' — Waiting for player...';
+  });
 }
 
 function joinOnlineRoom() {
+  const code = document.getElementById('roomInput').value.trim().toUpperCase();
+
+  if (code.length !== 6) {
+    document.getElementById('onlineStatus').textContent = 'Enter a 6-character code';
+    return;
+  }
+
+  document.getElementById('onlineStatus').textContent = 'Joining...';
+
+  socket.emit('join-room', code, result => {
+    if (!result || !result.success) {
+      document.getElementById('onlineStatus').textContent =
+        result?.message || 'Could not join room';
+      return;
+    }
+
+    onlineRoomCode = result.roomId;
+    document.getElementById('onlineStatus').textContent = 'Joined room: ' + result.roomId;
+  });
+}
   const code = document.getElementById('roomInput').value.trim().toUpperCase();
 
   if (code.length !== 5) {
